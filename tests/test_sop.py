@@ -50,6 +50,7 @@ def test_auto_refund_approved(store):
 
   assert decision.reason == "Request is within 14 days and under $100."
   assert decision.action == "AUTO_REFUNDED"
+  assert decision.queue is None
 
 def test_auto_refund_on_14_days_approved(store):
   order = store.get_order("ORD-9001")
@@ -60,6 +61,7 @@ def test_auto_refund_on_14_days_approved(store):
   decision = policy.evaluate_request(ticket, claim_damage=False)
 
   assert decision.action == "AUTO_REFUNDED"
+  assert decision.queue is None
   assert decision.reason == "Request is within 14 days and under $100."
 
 def test_auto_refund_on_under_100_dollars_approved(store):
@@ -71,6 +73,7 @@ def test_auto_refund_on_under_100_dollars_approved(store):
   decision = policy.evaluate_request(ticket, claim_damage=False)
 
   assert decision.action == "AUTO_REFUNDED"
+  assert decision.queue is None
   assert decision.reason == "Request is within 14 days and under $100."
 
 def test_auto_refund_denied_purchase_too_old(store):
@@ -82,7 +85,8 @@ def test_auto_refund_denied_purchase_too_old(store):
   decision = policy.evaluate_request(ticket, claim_damage=False)
 
   assert decision.action == "DENIED"
-  assert decision.reason == "Request is for an order that exceeds the 14-day limit."
+  assert decision.queue is None
+  assert decision.reason == "Request denied due to exceeding the 14-day limit for refunds."
 
 def test_auto_refund_denied_purchase_status_in_transit(store):
   order = store.get_order("ORD-9001")
@@ -94,6 +98,7 @@ def test_auto_refund_denied_purchase_status_in_transit(store):
   decision = policy.evaluate_request(ticket, claim_damage=False)
 
   assert decision.action == "DENIED"
+  assert decision.queue is None
   assert decision.reason == "Request is for an order that has not been delivered yet."
 
 
@@ -104,6 +109,7 @@ def test_auto_refund_denied_already_refunded(store):
 
   decision = policy.evaluate_request(ticket, claim_damage=False)
   assert decision.action == "DENIED"
+  assert decision.queue is None
   assert decision.reason == "Request has already been refunded."
 
 def test_auto_refund_escalated_pending_human_approval(store):
@@ -126,7 +132,7 @@ def test_auto_refund_eligible_escalated_fraud_review(store):
   decision = policy.evaluate_request(ticket, claim_damage=False)
   assert decision.action == "ESCALATED"
   assert decision.queue == "FRAUD_REVIEW"
-  assert decision.reason == "Customer has requested 2 or more refunds in the last 30 days."
+  assert decision.reason == "High frequency of refunds in the last 30 days, requesting human approval."
 
 def test_auto_refund_ineligible_escalated_fraud_review(store):
   order = store.get_order("ORD-9001")
@@ -140,23 +146,25 @@ def test_auto_refund_ineligible_escalated_fraud_review(store):
   decision = policy.evaluate_request(ticket, claim_damage=False)
   assert decision.action == "ESCALATED"
   assert decision.queue == "FRAUD_REVIEW"
-  assert decision.reason == "Customer has requested 2 or more refunds in the last 30 days."
+  assert decision.reason == "High frequency of refunds in the last 30 days, requesting human approval."
 
 def test_damage_claimed_no_photo_auto_refund_eligible_request_more_info(store):
   ticket = store.get_ticket("TCK-901")
   ticket.message = "The box came soking wet, and half of the tape roll was rendered unusable."
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "REQUEST_MORE_INFO"
-  assert decision.reason == "No photo evidence of damage provided. Requesting more information from the customer."
+  assert decision.queue is None
+  assert decision.reason == "No photo evidence of damage. Requesting more information."
 
 def test_damage_claimed_no_photo_auto_refund_ineligible_request_more_info_escalate_pending_human_approval(store):
   ticket = store.get_ticket("TCK-901")
   ticket.message = "The box came soking wet, and half of the tape roll was rendered unusable."
   order = store.get_order(ticket.order_id)
-  order.amount = 150.0
+  order.delivery_date = store.reference_date - timedelta(days=20)
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "REQUEST_MORE_INFO"
-  assert decision.reason == "No photo evidence of damage provided. Requesting more information from the customer."
+  assert decision.queue is None
+  assert decision.reason == "No photo evidence of damage. Requesting more information."
 
 def test_damage_claimed_no_photo_auto_refund_eligible_request_more_info_escalated_fraud_review(store):
   ticket = store.get_ticket("TCK-901")
@@ -165,7 +173,8 @@ def test_damage_claimed_no_photo_auto_refund_eligible_request_more_info_escalate
   customer.prior_refunds_30d = 3
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "REQUEST_MORE_INFO"
-  assert decision.reason == "No photo evidence of damage provided. Requesting more information from the customer."
+  assert decision.queue is None
+  assert decision.reason == "No photo evidence of damage. Requesting more information."
 
 def test_damage_claimed_no_photo_auto_refund_ineligible_request_more_info_fraud_suspicious(store):
   ticket = store.get_ticket("TCK-901")
@@ -176,17 +185,19 @@ def test_damage_claimed_no_photo_auto_refund_ineligible_request_more_info_fraud_
   customer.prior_refunds_30d = 3
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "REQUEST_MORE_INFO"
-  assert decision.reason == "No photo evidence of damage provided. Requesting more information from the customer."
+  assert decision.queue is None
+  assert decision.reason == "No photo evidence of damage. Requesting more information."
 
-def test_damage_claimed_with_photo_approved(store):
+def test_damage_claimed_with_photo_eligible_escalated_pending_human_approval(store):
   ticket = store.get_ticket("TCK-901")
   ticket.message = "The box came soking wet, and half of the tape roll was rendered unusable."
   ticket.has_photo_attachment = True
   decision = policy.evaluate_request(ticket, claim_damage=True)
-  assert decision.action == "AUTO_REFUNDED"
-  assert decision.reason == "Photo evidence of damage provided. Automatically approving the refund."
+  assert decision.action == "ESCALATED"
+  assert decision.queue == "PENDING_HUMAN_APPROVAL"
+  assert decision.reason == "Photo evidence of damage provided. Requesting human approval."
 
-def test_damage_claimed_with_photo_escalated_pending_human_approval(store):
+def test_damage_claimed_with_photo_high_amount_escalated_pending_human_approval(store):
   ticket = store.get_ticket("TCK-901")
   ticket.message = "The box came soking wet, and half of the tape roll was rendered unusable."
   ticket.has_photo_attachment = True
@@ -195,7 +206,16 @@ def test_damage_claimed_with_photo_escalated_pending_human_approval(store):
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "ESCALATED"
   assert decision.queue == "PENDING_HUMAN_APPROVAL"
-  assert decision.reason == "Photo evidence of damage provided. Requesting human approval due to high amount purchase."
+  assert decision.reason == "High amount purchase, requesting human approval."
+
+#def test_damage_claimed_with_photo_unclear_photo_escalated_pending_human_approval(store):
+#  ticket = store.get_ticket("TCK-901")
+#  ticket.message = "The box came soking wet, and half of the tape roll was rendered unusable."
+#  ticket.has_photo_attachment = True
+#  decision = policy.evaluate_request(ticket, claim_damage=True)
+#  assert decision.action == "ESCALATED"
+#  assert decision.queue == "PENDING_HUMAN_APPROVAL"
+#  assert decision.reason == "Photo evidence of damage provided. Requesting human approval due to unclear photo evidence."
 
 def test_damage_claimed_with_photo_escalated_fraud_review(store):
   ticket = store.get_ticket("TCK-901")
@@ -206,7 +226,7 @@ def test_damage_claimed_with_photo_escalated_fraud_review(store):
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "ESCALATED"
   assert decision.queue == "FRAUD_REVIEW"
-  assert decision.reason == "Photo evidence of damage provided. High frequency of refunds in the last 30 days, requesting human approval."
+  assert decision.reason == "High frequency of refunds in the last 30 days, requesting human approval."
 
 def test_damage_claimed_with_photo_denied_purchase_too_old(store):
   ticket = store.get_ticket("TCK-901")
@@ -216,7 +236,8 @@ def test_damage_claimed_with_photo_denied_purchase_too_old(store):
   order.delivery_date = store.reference_date - timedelta(days=15)
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "DENIED"
-  assert decision.reason == "Photo evidence of damage provided. Request denied due to exceeding the 14-day limit for refunds."
+  assert decision.queue is None
+  assert decision.reason == "Request denied due to exceeding the 14-day limit for refunds."
 
 def test_damage_claimed_with_photo_denied_already_refunded(store):
   ticket = store.get_ticket("TCK-901")
@@ -226,6 +247,7 @@ def test_damage_claimed_with_photo_denied_already_refunded(store):
   order.status = "REFUNDED"
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "DENIED"
+  assert decision.queue is None
   assert decision.reason == "Request has already been refunded."
 
 def test_damage_claimed_with_photo_denied_status_in_transit(store):
@@ -237,4 +259,30 @@ def test_damage_claimed_with_photo_denied_status_in_transit(store):
   order.delivery_date = None
   decision = policy.evaluate_request(ticket, claim_damage=True)
   assert decision.action == "DENIED"
+  assert decision.queue is None
   assert decision.reason == "Request is for an order that has not been delivered yet."
+
+def test_unknown_order_request_more_info(store):
+  ticket = store.get_ticket("TCK-901")
+  ticket.order_id = "ORD-0000"
+  decision = policy.evaluate_request(ticket, claim_damage=False)
+  assert decision.action == "ESCALATED"
+  assert decision.queue == "PENDING_HUMAN_APPROVAL"
+  assert decision.reason == "Order ID does not exist."
+
+def test_unknown_customer_request_more_info(store):
+  ticket = store.get_ticket("TCK-901")
+  ticket.customer_id = "CUST-000"
+  decision = policy.evaluate_request(ticket, claim_damage=False)
+  assert decision.action == "ESCALATED"
+  assert decision.queue == "PENDING_HUMAN_APPROVAL"
+  assert decision.reason == "Customer ID does not exist."
+
+def test_order_belongs_to_another_customer_request_more_info(store):
+  order = store.get_order("ORD-9001")
+  ticket = store.get_ticket("TCK-901")
+  order.customer_id = "CUST-101"
+  decision = policy.evaluate_request(ticket, claim_damage=False)
+  assert decision.action == "ESCALATED"
+  assert decision.queue == "PENDING_HUMAN_APPROVAL"
+  assert decision.reason == "Customer ID does not match the order's customer ID. Requesting human approval."

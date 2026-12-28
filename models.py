@@ -6,7 +6,8 @@ Action = Literal[
         "AUTO_REFUNDED",
         "ESCALATED",
         "REQUEST_MORE_INFO",
-        "DENIED"
+        "DENIED",
+        "EVALUATE_DAMAGE_CLAIM"
       ]
 
 Queue = Literal[
