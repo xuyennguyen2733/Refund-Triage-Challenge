@@ -1,9 +1,10 @@
+import json
 import pytest
 from dotenv import load_dotenv
 from google import genai
 import policy
 from agent import claims_damage
-from main import process_all_tickets, process_ticket
+from main import HTTP_OPTIONS, process_all_tickets, process_ticket
 from store import Store
 from test_decision_output import EXPECTED_TRACES, assert_trace_matches
 
@@ -31,13 +32,13 @@ def store(monkeypatch):
 @pytest.mark.parametrize("ticket_id", ["TCK-001", "TCK-004", "TCK-005", "TCK-006", "TCK-008", "TCK-010"])
 def test_claims_damage_return_false(store, ticket_id):
   """Messages that don't mention damage are not read as damage claims."""
-  assert claims_damage(genai.Client(), store.get_ticket(ticket_id).message) is False
+  assert claims_damage(genai.Client(http_options=HTTP_OPTIONS), store.get_ticket(ticket_id).message) is False
 
 @pytest.mark.live
 @pytest.mark.parametrize("ticket_id", ["TCK-002", "TCK-003", "TCK-007", "TCK-009"])
 def test_claims_damage_return_true(store, ticket_id):
   """Messages that say the item arrived damaged are read as damage claims."""
-  assert claims_damage(genai.Client(), store.get_ticket(ticket_id).message) is True
+  assert claims_damage(genai.Client(http_options=HTTP_OPTIONS), store.get_ticket(ticket_id).message) is True
 
 @pytest.mark.live
 def test_process_all_tickets(store):
@@ -55,8 +56,13 @@ def test_process_all_tickets(store):
   assert [escalation.model_dump(include={"ticket_id", "order_id", "queue"}) for escalation in escalations] == EXPECTED_ESCALATIONS
 
 @pytest.mark.live
-def test_process_one_ticket(store):
-  """The agent handles a single refund ticket as expected."""
-  trace = process_ticket(store.get_ticket("TCK-001"))
+def test_process_ticket(store, pytestconfig):
+  """The pipeline handles the ticket passed on the command line (TCK-001 by default) as expected."""
+  ticket_id = pytestconfig.ticket_id
+  expected = next((trace for trace in EXPECTED_TRACES if trace["ticket_id"] == ticket_id), None)
+  assert expected, f"Unknown ticket ID: {ticket_id}"
 
-  assert_trace_matches(trace, EXPECTED_TRACES[0])
+  trace = process_ticket(store.get_ticket(ticket_id))
+  print(json.dumps(trace, indent=2))
+
+  assert_trace_matches(trace, expected)
