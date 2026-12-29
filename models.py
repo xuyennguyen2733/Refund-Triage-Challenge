@@ -1,6 +1,9 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import date, datetime
 from typing import Literal
+from itertools import count
+
+escalation_numbers = count(1)
 
 Action = Literal[
         "AUTO_REFUNDED",
@@ -55,4 +58,16 @@ class DecisionOutput(BaseModel):
 class NextStep(BaseModel):
     action: Action
     queue: Queue | None = None
+    reason: str
+
+class Refund(BaseModel):
+    order_id: str
+    amount: float
+    reason: str
+
+class Escalation(BaseModel):
+    escalation_id: str = Field(default_factory=lambda: f"ESC-{next(escalation_numbers):03d}")
+    ticket_id: str
+    order_id: str
+    queue: Queue
     reason: str
