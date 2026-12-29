@@ -70,3 +70,6 @@ class Escalation(BaseModel):
     order_id: str
     queue: Queue
     reason:  Annotated[str, Field(description="Why the policy approved the refund")]
+
+class DamageClaim(BaseModel):
+  claims_damage: bool

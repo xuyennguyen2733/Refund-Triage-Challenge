@@ -1,4 +1,4 @@
-from models import Action, NextStep, Ticket, DecisionOutput
+from models import NextStep, Ticket
 from store import Store
 
 cutoff_days = 14
