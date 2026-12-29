@@ -1,8 +1,6 @@
 import json
 import pytest
-import agent
-import policy
-from main import build_trace, process_ticket
+from main import OUTPUT_DIR, build_trace
 from models import NextStep
 from store import Store
 
@@ -11,19 +9,45 @@ REPLY = {"type": "model_output", "content": [{"type": "text", "text": "Hello!"}]
 REFUND = {"order_id": "ORD-5001", "amount": 45.0, "reason": "tool reason"}
 ESCALATION = {"order_id": "ORD-5001", "queue": "FRAUD_REVIEW", "reason": "tool reason"}
 
-EXPECTED = {
-  # ticket: (action, queue, tools called)
-  "TCK-001": ("AUTO_REFUNDED", None, ["get_order", "execute_refund"]),
-  "TCK-002": ("ESCALATED", "PENDING_HUMAN_APPROVAL", ["create_escalation_ticket"]),
-  "TCK-003": ("REQUEST_MORE_INFO", None, []),
-  "TCK-004": ("ESCALATED", "FRAUD_REVIEW", ["create_escalation_ticket"]),
-  "TCK-005": ("DENIED", None, []),
-  "TCK-006": ("ESCALATED", "PENDING_HUMAN_APPROVAL", ["create_escalation_ticket"]),
-  "TCK-007": ("ESCALATED", "FRAUD_REVIEW", ["create_escalation_ticket"]),
-  "TCK-008": ("DENIED", None, []),
-  "TCK-009": ("REQUEST_MORE_INFO", None, []),
-  "TCK-010": ("ESCALATED", "FRAUD_REVIEW", ["create_escalation_ticket"])
-}
+AGENT_WRITTEN = {"reason", "customer_response"}
+
+with open("tests/expected_traces.json", encoding="utf-8") as file:
+  EXPECTED_TRACES = json.load(file)
+
+def assert_trace_matches(trace, expected):
+  """Compare one trace with the expected one, except for the text the agent writes."""
+  assert "error" not in trace
+  assert set(trace) == set(expected)
+  assert trace["ticket_id"] == expected["ticket_id"]
+  assert trace["message"] == expected["message"]
+
+  decision = trace["decision"]
+  assert {field: value for field, value in decision.items() if field not in AGENT_WRITTEN} == expected["decision"]
+  for field in AGENT_WRITTEN:
+    assert isinstance(decision[field], str) and decision[field]
+
+  calls = [{"name": call["name"], "arguments": {name: value for name, value in call["arguments"].items() if name != "reason"}} for call in trace["tool_calls"]]
+  for call in expected["tool_calls"]:
+    assert call in calls
+
+@pytest.fixture(scope="module")
+def latest_output():
+  paths = sorted(OUTPUT_DIR.glob("decision_output_*.json"))
+  if not paths:
+    pytest.fail("No decision output yet. Run main.py or tests/test_agent_live.py (with -m live) once to create it.", pytrace=False)
+  return json.loads(paths[-1].read_text(encoding="utf-8"))
+
+def test_latest_output_has_every_ticket(latest_output):
+  """The latest output has exactly one trace per ticket, in order."""
+  assert [trace["ticket_id"] for trace in latest_output] == [trace["ticket_id"] for trace in EXPECTED_TRACES]
+
+@pytest.mark.parametrize("expected", EXPECTED_TRACES, ids=lambda trace: trace["ticket_id"])
+def test_latest_output_matches_expected(latest_output, expected):
+  """Each ticket in the latest output has the expected shape and values."""
+  trace = next((trace for trace in latest_output if trace["ticket_id"] == expected["ticket_id"]), None)
+
+  assert trace, "This ticket is missing from the output."
+  assert_trace_matches(trace, expected)
 
 def create_ruling(action, queue=None):
   return NextStep(action=action, queue=queue, reason="policy reason")
@@ -95,22 +119,3 @@ def test_build_trace_refund_retried():
 
   assert len(trace["tool_calls"]) == 2
   assert trace["decision"]["refund_executed"] is True
-
-@pytest.mark.parametrize("ticket_id", EXPECTED)
-def test_process_ticket_with_mock_llm(monkeypatch, tmp_path, ticket_id):
-  """In mock mode, each ticket ends with the expected decision in the README's shape."""
-  monkeypatch.setenv("MOCK_LLM", "true")
-  monkeypatch.setattr(policy, "store", Store())
-  monkeypatch.setattr(agent, "OUTPUT_DIR", tmp_path)
-  with open("schemas/decision_output.schema.json", encoding="utf-8") as file:
-    schema = json.load(file)
-
-  trace = process_ticket(policy.store.get_ticket(ticket_id))
-  decision = trace["decision"]
-
-  action, queue, tools_called = EXPECTED[ticket_id]
-  assert set(decision) == set(schema["required"])
-  assert (decision["action"], decision["queue"]) == (action, queue)
-  assert decision["refund_executed"] == (action == "AUTO_REFUNDED")
-  assert decision["customer_response"]
-  assert [call["name"] for call in trace["tool_calls"]] == tools_called
