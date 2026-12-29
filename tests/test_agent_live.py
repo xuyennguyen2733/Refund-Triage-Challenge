@@ -1,6 +1,8 @@
 import pytest
 from dotenv import load_dotenv
+from google import genai
 import policy
+from agent import claims_damage
 from main import process_all_tickets, process_ticket
 from store import Store
 from test_decision_output import EXPECTED_TRACES, assert_trace_matches
@@ -24,6 +26,18 @@ def store(monkeypatch):
   monkeypatch.setenv("MOCK_LLM", "false")
   monkeypatch.setattr(policy, "store", Store())
   return policy.store
+
+@pytest.mark.live
+@pytest.mark.parametrize("ticket_id", ["TCK-001", "TCK-004", "TCK-005", "TCK-006", "TCK-008", "TCK-010"])
+def test_claims_damage_return_false(store, ticket_id):
+  """Messages that don't mention damage are not read as damage claims."""
+  assert claims_damage(genai.Client(), store.get_ticket(ticket_id).message) is False
+
+@pytest.mark.live
+@pytest.mark.parametrize("ticket_id", ["TCK-002", "TCK-003", "TCK-007", "TCK-009"])
+def test_claims_damage_return_true(store, ticket_id):
+  """Messages that say the item arrived damaged are read as damage claims."""
+  assert claims_damage(genai.Client(), store.get_ticket(ticket_id).message) is True
 
 @pytest.mark.live
 def test_process_all_tickets(store):
