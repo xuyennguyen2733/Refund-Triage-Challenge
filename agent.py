@@ -33,52 +33,45 @@ def run_agent(client, ticket, policy_ruling, max_turns=5):
   messages = [
     {"type": "user_input", "content": [{"type": "text", "text": ticket.model_dump_json()}]}
     ]
-  try:
-    functions = {function.__name__: function for function in [
-      tools.get_order,
-      tools.get_customer_history,
-      tools.execute_refund,
-      tools.create_escalation_ticket
-    ]}
-    tools_schema = [{
-      "type": "function",
-      "name": name,
-      "description": function.__doc__,
-      "parameters": TypeAdapter(function).json_schema()
-    } for name, function in functions.items()]
+  
+  functions = {function.__name__: function for function in [
+    tools.get_order,
+    tools.get_customer_history,
+    tools.execute_refund,
+    tools.create_escalation_ticket
+  ]}
+  tools_schema = [{
+    "type": "function",
+    "name": name,
+    "description": function.__doc__,
+    "parameters": TypeAdapter(function).json_schema()
+  } for name, function in functions.items()]
 
-    system_instruction = f"{SYSTEM_PROMPT}\n\nPolicy decision: {tools.next_step.model_dump()}"
+  system_instruction = f"{SYSTEM_PROMPT}\n\nPolicy decision: {tools.next_step.model_dump()}"
 
-    for _ in range(max_turns):
-      interaction = client.interactions.create(model=MODEL, system_instruction=system_instruction, input=messages, tools=tools_schema, store=False)
+  for _ in range(max_turns):
+    interaction = client.interactions.create(model=MODEL, system_instruction=system_instruction, input=messages, tools=tools_schema, store=False)
 
-      tools_called = 0
+    tools_called = 0
 
-      for step in interaction.steps:
-        messages.append(step.model_dump())
-        if step.type == "function_call":
-          tools_called += 1
-          result = functions[step.name](**step.arguments)
-          messages.append({
-            "type": "function_result",
-            "name": step.name,
-            "call_id": step.id,
-            "result": [{"type": "text", "text": json.dumps(result)}]
-          })
-          #print(step.name, step.arguments, "->", result)
+    for step in interaction.steps:
+      messages.append(step.model_dump())
+      if step.type == "function_call":
+        tools_called += 1
+        result = functions[step.name](**step.arguments)
+        messages.append({
+          "type": "function_result",
+          "name": step.name,
+          "call_id": step.id,
+          "result": [{"type": "text", "text": json.dumps(result)}]
+        })
+        #print(step.name, step.arguments, "->", result)
 
-      if tools_called == 0:
-        if interaction.status != "completed":
-          raise Exception(f"The agent stopped early: {interaction.status}")
-        return messages
-    raise RuntimeError(f"The agent did not finish within {max_turns} turns.")
-  finally:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    record = {
-      "policy_decision": tools.next_step.model_dump(),
-      "messages": messages
-    }
-    (OUTPUT_DIR / f"{tools.ticket.ticket_id}.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    if tools_called == 0:
+      if interaction.status != "completed":
+        raise Exception(f"The agent stopped early: {interaction.status}")
+      return messages
+  raise RuntimeError(f"The agent did not finish within {max_turns} turns.")
 
 def claims_damage(client, message) -> bool:
   interaction = client.interactions.create(

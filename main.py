@@ -1,5 +1,7 @@
 import json
 import os
+from datetime import datetime
+from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
@@ -9,6 +11,8 @@ from mock_llm import MockClient
 from agent import run_agent, claims_damage
 from models import DecisionOutput
 from policy import store, evaluate_request
+
+OUTPUT_DIR = Path("output")
 
 def build_trace(ticket, ruling, messages) -> dict:
   """
@@ -65,17 +69,33 @@ def process_ticket(ticket):
   ruling = evaluate_request(ticket, claims_damage(client, ticket.message))
   messages = run_agent(client, ticket, ruling)
   return build_trace(ticket, ruling, messages)
-def process_all_tickets(tickets):
+
+def process_all_tickets(tickets) -> list[dict]:
+  """
+  Process tickets in parallel and save their traces to output/decision_output_<timestamp>.json.
+
+  Parameters:
+    tickets (dict[str, Ticket]): The tickets to process, by ticket ID.
+
+  Returns:
+    list[dict]: One trace per ticket, in order. A failed ticket has only its ticket_id and error.
+  """
+  traces = []
   with ThreadPoolExecutor(max_workers=3) as pool:
-    futures = {id: pool.submit(process_ticket, ticket) for id, ticket in list(tickets.items())}
-    
-    return futures
+    futures = {id: pool.submit(process_ticket, ticket) for id, ticket in tickets.items()}
+
+    for id, future in futures.items():
+      try:
+        traces.append(future.result())
+      except Exception as error:
+        traces.append({"ticket_id": id, "error": str(error)})
+
+  OUTPUT_DIR.mkdir(exist_ok=True)
+  path = OUTPUT_DIR / f"decision_output_{datetime.now():%Y-%m-%d_%H-%M-%S}.json"
+  path.write_text(json.dumps(traces, indent=2), encoding="utf-8")
+  return traces
 
 if __name__ == "__main__":
   load_dotenv()
-  futures = process_all_tickets(store.tickets)
-  for id, future in futures.items():
-    try:
-      print(json.dumps(future.result(), indent=2))
-    except Exception as error:
-      print(f"{id} failed: {error}")
+  for trace in process_all_tickets(store.tickets):
+    print(json.dumps(trace, indent=2))
