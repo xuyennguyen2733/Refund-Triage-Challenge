@@ -29,8 +29,6 @@ class Tools:
     }
 
   def execute_refund(self, order_id: str, amount: float, reason: str) -> dict:
-    order = self.store.get_order(order_id)
-    customer = self.store.get_customer(order.customer_id)
     if self.next_step.action == "ESCALATED":
           return {"error": "Refund request has been escalated for human approval."}
     if self.next_step.action == "REQUEST_MORE_INFO":
@@ -39,6 +37,10 @@ class Tools:
           return {"error": "This order is not eligible for a refund."}
     if order_id != self.ticket.order_id:
         return {"error": "The order ID doesn't match the ticket's order ID."}
+
+    order = self.store.get_order(order_id)
+    customer = self.store.get_customer(order.customer_id)
+
     if order.status == "REFUNDED":
         return {"error": "This order has already been refunded."}
     if amount != order.amount:
