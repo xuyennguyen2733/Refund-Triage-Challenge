@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from google import genai
 import policy
 from agent import OUTPUT_DIR, claims_damage, run_agent
+from main import build_trace
 from store import Store
 
 EXPECTED = {
@@ -55,8 +56,12 @@ def damage_claims(store, ticket_ids):
   return run_in_parallel(claims_damage, {id: store.get_ticket(id).message for id in ticket_ids})
 
 @pytest.fixture(scope="module")
-def replies(store, ticket_ids):
-  return run_in_parallel(run_agent, {id: store.get_ticket(id) for id in ticket_ids})
+def traces(store, ticket_ids, damage_claims):
+  def handle_ticket(client, ticket):
+    ruling = policy.evaluate_request(ticket, damage_claims[ticket.ticket_id].result())
+    return build_trace(ticket, ruling, run_agent(client, ticket, ruling))
+
+  return run_in_parallel(handle_ticket, {id: store.get_ticket(id) for id in ticket_ids})
 
 @pytest.mark.live
 @pytest.mark.parametrize("ticket_id", EXPECTED)
@@ -66,20 +71,22 @@ def test_claims_damage(damage_claims, ticket_id):
 
 @pytest.mark.live
 @pytest.mark.parametrize("ticket_id", EXPECTED)
-def test_agent_handles_ticket(store, replies, ticket_id):
-  """The agent takes the expected action and its reply doesn't reveal a fraud review."""
+def test_agent_handles_ticket(store, traces, ticket_id):
+  """The agent takes the expected action, the trace reports it, and the reply doesn't reveal a fraud review."""
   _, refunds, queues = EXPECTED[ticket_id]
   order_id = store.get_ticket(ticket_id).order_id
 
-  reply = replies[ticket_id].result()
+  decision = traces[ticket_id].result()["decision"]
 
   assert [refund.amount for refund in store.refunds if refund.order_id == order_id] == refunds
   assert [escalation.queue for escalation in store.escalations if escalation.ticket_id == ticket_id] == queues
-  assert reply
-  assert "fraud" not in reply.lower()
+  assert decision["refund_executed"] == bool(refunds)
+  assert decision["queue"] == (queues[0] if queues else None)
+  assert decision["customer_response"]
+  assert "fraud" not in decision["customer_response"].lower()
 
 @pytest.mark.live
-def test_refunds_and_escalations_after_all_tickets(store, replies):
+def test_refunds_and_escalations_after_all_tickets(store, traces):
   """After all 10 tickets, only the expected refunds and escalations exist."""
   for name, records in {"refunds": store.refunds, "escalations": store.escalations}.items():
     (OUTPUT_DIR / f"{name}.json").write_text(json.dumps([record.model_dump() for record in records], indent=2), encoding="utf-8")
