@@ -1,9 +1,11 @@
 import json
 import os
+
 from dotenv import load_dotenv
 from google import genai
-from mock_llm import MockClient
+from concurrent.futures import ThreadPoolExecutor
 
+from mock_llm import MockClient
 from agent import run_agent, claims_damage
 from models import DecisionOutput
 from policy import store, evaluate_request
@@ -58,11 +60,22 @@ def build_trace(ticket, ruling, messages) -> dict:
     ).model_dump()
   }
 
+def process_ticket(ticket):
+  client = MockClient() if os.getenv("MOCK_LLM") == "true" else genai.Client()
+  ruling = evaluate_request(ticket, claims_damage(client, ticket.message))
+  messages = run_agent(client, ticket, ruling)
+  return build_trace(ticket, ruling, messages)
+def process_all_tickets(tickets):
+  with ThreadPoolExecutor(max_workers=3) as pool:
+    futures = {id: pool.submit(process_ticket, ticket) for id, ticket in list(tickets.items())}
+    
+    return futures
+
 if __name__ == "__main__":
   load_dotenv()
-  client = MockClient() if os.getenv("MOCK_LLM") == "true" else genai.Client()
-
-  for ticket in store.tickets.values():
-    ruling = evaluate_request(ticket, claims_damage(client, ticket.message))
-    messages = run_agent(client, ticket, ruling)
-    print(json.dumps(build_trace(ticket, ruling, messages), indent=2))
+  futures = process_all_tickets(store.tickets)
+  for id, future in futures.items():
+    try:
+      print(json.dumps(future.result(), indent=2))
+    except Exception as error:
+      print(f"{id} failed: {error}")
