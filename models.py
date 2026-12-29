@@ -49,8 +49,8 @@ class DecisionOutput(BaseModel):
     ticket_id: str
     order_id: str
     action: Action
-    queue: Queue | None
-    refund_executed: bool
+    queue: Queue | None = None
+    refund_executed: bool = False
     reason: Annotated[str, Field(description="Why the policy approved the refund")]
     customer_response: str
 
