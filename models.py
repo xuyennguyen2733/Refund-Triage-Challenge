@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, Annotated
 from itertools import count
 
 escalation_numbers = count(1)
@@ -51,22 +51,22 @@ class DecisionOutput(BaseModel):
     action: Action
     queue: Queue | None
     refund_executed: bool
-    reason: str
+    reason: Annotated[str, Field(description="Why the policy approved the refund")]
     customer_response: str
 
 class NextStep(BaseModel):
     action: Action
     queue: Queue | None = None
-    reason: str
+    reason:  Annotated[str, Field(description="Why the policy approved the refund")]
 
 class Refund(BaseModel):
     order_id: str
     amount: float
-    reason: str
+    reason:  Annotated[str, Field(description="Why the policy approved the refund")]
 
 class Escalation(BaseModel):
     escalation_id: str = Field(default_factory=lambda: f"ESC-{next(escalation_numbers):03d}")
     ticket_id: str
     order_id: str
     queue: Queue
-    reason: str
+    reason:  Annotated[str, Field(description="Why the policy approved the refund")]

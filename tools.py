@@ -8,6 +8,7 @@ class Tools:
     self.next_step = next_step
 
   def get_order(self, order_id: str) -> dict:
+    """Look up an order's item, amount, status and dates."""
     order = self.store.get_order(order_id)
     if not order:
       return {"error": "Order ID does not exist."}
@@ -15,6 +16,7 @@ class Tools:
     return order.model_dump(mode="json")
 
   def get_customer_history(self, customer_id: str) -> dict:
+    """Look up a customer's prior refund count within 30 days, their tier, account creation date, and order history."""
     customer = self.store.get_customer(customer_id)
     if not customer:
       return {"error": "Customer ID does not exist."}
@@ -29,6 +31,7 @@ class Tools:
     }
 
   def execute_refund(self, order_id: str, amount: float, reason: str) -> dict:
+    """Execute the refund when policy approves it."""
     if self.next_step.action == "ESCALATED":
           return {"error": "Refund request has been escalated for human approval."}
     if self.next_step.action == "REQUEST_MORE_INFO":
@@ -58,6 +61,7 @@ class Tools:
           return refund.model_dump(mode="json")
 
   def create_escalation_ticket(self, order_id: str, queue: Queue, reason: str) -> dict:
+    """Create an escalation ticket."""
     if order_id != self.ticket.order_id:
        return {"error": "The order ID does not match the ticket's order ID."}
 
