@@ -89,6 +89,12 @@ def test_execute_refund_refused_different_order(store):
 
   assert_refund_refused(store, tools.execute_refund("ORD-4810", 28.0, "Wrong model"))
 
+def test_execute_refund_refused_unknown_order(store):
+  """A refund is refused for an order ID that does not exist."""
+  tools = create_tools(store, "AUTO_REFUNDED")
+
+  assert_refund_refused(store, tools.execute_refund("ORD-9999", 45.0, "Wrong model"))
+
 def test_execute_refund_refused_second_time(store):
   """A second refund for the same order is refused and changes nothing."""
   tools = create_tools(store, "AUTO_REFUNDED")
@@ -157,3 +163,13 @@ def test_create_escalation_ticket_refused_different_order(store):
 
   assert "error" in tools.create_escalation_ticket("ORD-4810", "PENDING_HUMAN_APPROVAL", "High amount")
   assert store.escalations == []
+
+def test_create_escalation_ticket_unknown_order(store):
+  """A ticket whose order does not exist can still be escalated."""
+  store.get_ticket("TCK-001").order_id = "ORD-9999"
+  tools = create_tools(store, "ESCALATED", "PENDING_HUMAN_APPROVAL")
+
+  result = tools.create_escalation_ticket("ORD-9999", "PENDING_HUMAN_APPROVAL", "Unknown order")
+
+  assert result["order_id"] == "ORD-9999"
+  assert store.escalations == [Escalation(**result)]

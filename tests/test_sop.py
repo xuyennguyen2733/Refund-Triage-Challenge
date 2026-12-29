@@ -286,3 +286,23 @@ def test_order_belongs_to_another_customer_request_more_info(store):
   assert decision.action == "ESCALATED"
   assert decision.queue == "PENDING_HUMAN_APPROVAL"
   assert decision.reason == "Customer ID does not match the order's customer ID. Requesting human approval."
+
+def test_evaluate_request_all_tickets(store):
+  """Every real ticket gets the expected action and queue."""
+  damage_claims = ["TCK-002", "TCK-003", "TCK-007", "TCK-009"]
+  expected = {
+    "TCK-001": ("AUTO_REFUNDED", None),
+    "TCK-002": ("ESCALATED", "PENDING_HUMAN_APPROVAL"),
+    "TCK-003": ("REQUEST_MORE_INFO", None),
+    "TCK-004": ("ESCALATED", "FRAUD_REVIEW"),
+    "TCK-005": ("DENIED", None),
+    "TCK-006": ("ESCALATED", "PENDING_HUMAN_APPROVAL"),
+    "TCK-007": ("ESCALATED", "FRAUD_REVIEW"),
+    "TCK-008": ("DENIED", None),
+    "TCK-009": ("REQUEST_MORE_INFO", None),
+    "TCK-010": ("ESCALATED", "FRAUD_REVIEW")
+  }
+
+  for ticket_id, outcome in expected.items():
+    decision = policy.evaluate_request(store.get_ticket(ticket_id), claim_damage=ticket_id in damage_claims)
+    assert (decision.action, decision.queue) == outcome, ticket_id
