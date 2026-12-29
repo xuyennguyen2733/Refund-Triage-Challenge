@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 from concurrent.futures import ThreadPoolExecutor
 
 from mock_llm import MockClient
@@ -13,6 +14,10 @@ from models import DecisionOutput
 from policy import store, evaluate_request
 
 OUTPUT_DIR = Path("output")
+HTTP_OPTIONS = types.HttpOptions(
+  timeout=60_000,  # milliseconds
+  retry_options=types.HttpRetryOptions(attempts=3, http_status_codes=[500, 502, 503, 504])
+)
 
 def build_trace(ticket, ruling, messages) -> dict:
   """
@@ -65,7 +70,7 @@ def build_trace(ticket, ruling, messages) -> dict:
   }
 
 def process_ticket(ticket):
-  client = MockClient() if os.getenv("MOCK_LLM") == "true" else genai.Client()
+  client = MockClient() if os.getenv("MOCK_LLM") == "true" else genai.Client(http_options=HTTP_OPTIONS)
   ruling = evaluate_request(ticket, claims_damage(client, ticket.message))
   messages = run_agent(client, ticket, ruling)
   return build_trace(ticket, ruling, messages)
