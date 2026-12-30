@@ -16,7 +16,7 @@ from policy import store, evaluate_request
 OUTPUT_DIR = Path("output")
 HTTP_OPTIONS = types.HttpOptions(
   timeout=60_000,  # milliseconds
-  retry_options=types.HttpRetryOptions(attempts=3, http_status_codes=[500, 502, 503, 504])
+  retry_options=types.HttpRetryOptions(attempts=5, initial_delay=20, max_delay=60, http_status_codes=[429, 500, 502, 503, 504])
 )
 
 def build_trace(ticket, ruling, messages) -> dict:
